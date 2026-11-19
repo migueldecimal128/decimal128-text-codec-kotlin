@@ -85,7 +85,7 @@ object Decimal128TextCodec {
     // A consumer compiles this module into their own program and must not take
     // a throw inside a library on data they do not control. Because the flag is
     // a const, `if (VERIFY_ENABLED)` folds away entirely when it is off and
-    // neither the message nor the predicate survives. CI runs one armed pass
+    // the predicate does not survive. CI runs one armed pass
     // over the whole corpus.
 
 
@@ -106,9 +106,11 @@ object Decimal128TextCodec {
         }
     }
 
-    private inline fun verify(block: () -> Boolean) {
+    private inline fun verify(condition: () -> Boolean) {
         if (VERIFY_ENABLED) {
-            check(block())
+            if (!condition()) {
+                impossible("verify failed")
+            }
         }
     }
 
