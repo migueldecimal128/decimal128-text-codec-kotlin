@@ -98,13 +98,15 @@ object Decimal128TextCodec {
             "decimal128-text-codec: impossible state: " + message)
 
     private fun demand(condition: Boolean, message: String) {
-        if (!condition)
+        if (!condition) {
             impossible(message)
+        }
     }
 
     private inline fun verify(block: () -> Boolean) {
-        if (VERIFY_ENABLED)
+        if (VERIFY_ENABLED) {
             check(block())
+        }
     }
 
     // demand carries the two claims that must hold in every configuration:
@@ -112,7 +114,9 @@ object Decimal128TextCodec {
     // and that a coefficient handed to the encoder is inside the precision
     // limit. Unlike verify these stay live whatever the flag says, because
     // the alternative is overrunning the buffer or silently encoding an
-    // out-of-range value.
+    // out-of-range value. On the JVM the digit renderers also demand their
+    // write range, which the entry check already guarantees: one explicit
+    // range check lets the JIT drop the per-element bounds checks.
 
     // ------------------------------------------------------------------
     // Public constants
@@ -402,7 +406,7 @@ object Decimal128TextCodec {
      * a legal IEEE 754-2019 datum.
      */
     private fun parseInto(out: LongArray, formatIsBid: Boolean, str: String): String? {
-        require(out.size >= 2) { "out must have size >= 2, was ${out.size}" }
+        demand(out.size >= 2, "out must have size >= 2")
         val errorStr = encodeStringOrError(out, formatIsBid = formatIsBid, str = str)
         if (errorStr != null) {
             out[0] = QNAN_PATTERN_HI
@@ -693,8 +697,9 @@ object Decimal128TextCodec {
         val p1 = POW10[pow10Offset + 1]
         val p0 = POW10[pow10Offset]
         val cmp1 = unsignedCmp(dw1, p1)
-        if (cmp1 != 0)
+        if (cmp1 != 0) {
             return hiDigitCount - (cmp1 ushr 31)
+        }
         val cmp0 = unsignedCmp(dw0, p0)
         return hiDigitCount - (cmp0 ushr 31)
     }
@@ -789,8 +794,9 @@ object Decimal128TextCodec {
      * 128-bit value.
      */
     private fun residueFromValuePow10(dw1: Long, dw0: Long, pow10: Int): Int {
-        if ((dw1 or dw0) == 0L)
+        if ((dw1 or dw0) == 0L) {
             return EXACT
+        }
         val pow10Index = pow10 shl 1
         val pow10Hi = POW10[pow10Index + 1]
         val pow10Lo = POW10[pow10Index]
@@ -801,8 +807,9 @@ object Decimal128TextCodec {
         if (dw1 != halfHi) {
             return if (dw1 < halfHi) LT_HALF else GT_HALF
         }
-        if (dw0 != halfLo)
+        if (dw0 != halfLo) {
             return if (unsignedLT(dw0, halfLo)) LT_HALF else GT_HALF
+        }
         return HALF
     }
 
@@ -819,7 +826,7 @@ object Decimal128TextCodec {
         var dw1T = dw1
         var dw0T = dw0
         var digitsRemaining = precisionTruncationNeeded
-        do {
+        while (digitsRemaining > 0) {
             val stepPow10 = min(digitsRemaining, 9)
             val rem = u113DivModPow10Max9(out, dw1T, dw0T, stepPow10)
             dw1T = out[0]
@@ -827,7 +834,7 @@ object Decimal128TextCodec {
             val stepResidue = residueFromValuePow10(0L, rem, stepPow10)
             scaleResidue = residueMerge(stepResidue, scaleResidue)
             digitsRemaining -= stepPow10
-        } while (digitsRemaining > 0)
+        }
         return scaleResidue
     }
 
@@ -845,8 +852,9 @@ object Decimal128TextCodec {
     private fun dpdDecodeDeclet(declet: Long): Long {
         verify { declet in 0..1023 }
 
-        if (declet == 0L)
+        if (declet == 0L) {
             return 0L
+        }
 
         // Unpack to bits p..y
         val p = (declet ushr 9) and 1
@@ -902,8 +910,9 @@ object Decimal128TextCodec {
     private fun dpdEncodeDeclet(n: Long): Long {
         verify { n in 0..999 }
 
-        if (n == 0L)
+        if (n == 0L) {
             return 0L
+        }
 
         // reciprocal-multiply digit extraction (optimized for n <= 999)
         val q10 = (n * 205) ushr 11      // n / 10
@@ -1030,20 +1039,16 @@ object Decimal128TextCodec {
         val g = (gh * M_U32_DIV_1E1) ushr S_U32_DIV_1E1
         val h = gh - (g * 10L)
 
-        // Explicit bounds check to enable elimination of individual checks
         val offMin = offMaxx - 8
-        if (offMin >= 0 && offMaxx <= ascii.size) {
-            ascii[offMaxx - 8] = (a.toInt() + '0'.code).toByte()
-            ascii[offMaxx - 7] = (b.toInt() + '0'.code).toByte()
-            ascii[offMaxx - 6] = (c.toInt() + '0'.code).toByte()
-            ascii[offMaxx - 5] = (d.toInt() + '0'.code).toByte()
-            ascii[offMaxx - 4] = (e.toInt() + '0'.code).toByte()
-            ascii[offMaxx - 3] = (f.toInt() + '0'.code).toByte()
-            ascii[offMaxx - 2] = (g.toInt() + '0'.code).toByte()
-            ascii[offMaxx - 1] = (h.toInt() + '0'.code).toByte()
-        } else {
-            throw IndexOutOfBoundsException()
-        }
+        demand(offMin >= 0 && offMaxx <= ascii.size, "render8DigitsBeforeIndex: offset out of range")
+        ascii[offMaxx - 8] = (a.toInt() + '0'.code).toByte()
+        ascii[offMaxx - 7] = (b.toInt() + '0'.code).toByte()
+        ascii[offMaxx - 6] = (c.toInt() + '0'.code).toByte()
+        ascii[offMaxx - 5] = (d.toInt() + '0'.code).toByte()
+        ascii[offMaxx - 4] = (e.toInt() + '0'.code).toByte()
+        ascii[offMaxx - 3] = (f.toInt() + '0'.code).toByte()
+        ascii[offMaxx - 2] = (g.toInt() + '0'.code).toByte()
+        ascii[offMaxx - 1] = (h.toInt() + '0'.code).toByte()
     }
 
     /**
@@ -1081,23 +1086,21 @@ object Decimal128TextCodec {
             val b = ab - (a * 10L)
             val c = (cd * M_U32_DIV_1E1) ushr S_U32_DIV_1E1
             val d = cd - (c * 10L)
-            if (ib - 4 >= 0 && ib <= ascii.size) {
-                ascii[ib - 4] = (a.toInt() + '0'.code).toByte()
-                ascii[ib - 3] = (b.toInt() + '0'.code).toByte()
-                ascii[ib - 2] = (c.toInt() + '0'.code).toByte()
-                ascii[ib - 1] = (d.toInt() + '0'.code).toByte()
-                ib -= 4
-                remainingDigitCount -= 4
-            } else {
-                throw IllegalArgumentException()
-            }
+            demand(ib - 4 >= 0 && ib <= ascii.size, "u128ToAscii: offset out of range")
+            ascii[ib - 4] = (a.toInt() + '0'.code).toByte()
+            ascii[ib - 3] = (b.toInt() + '0'.code).toByte()
+            ascii[ib - 2] = (c.toInt() + '0'.code).toByte()
+            ascii[ib - 1] = (d.toInt() + '0'.code).toByte()
+            ib -= 4
+            remainingDigitCount -= 4
         }
         while (remainingDigitCount > 0) {
             val divTen = (t * M_U32_DIV_1E1) ushr S_U32_DIV_1E1
             val digit = (t - (divTen * 10L)).toInt()
-            ascii[--ib] = ('0'.code + digit).toByte()
+            ib -= 1
+            ascii[ib] = ('0'.code + digit).toByte()
             t = divTen
-            --remainingDigitCount
+            remainingDigitCount -= 1
         }
         verify { offMaxx - ib == renderDigitCount }
     }
@@ -1157,8 +1160,9 @@ object Decimal128TextCodec {
             ich -= 8
             remainingDigitCount -= 8
         }
-        if (remainingDigitCount > 0)
+        if (remainingDigitCount > 0) {
             renderTailDigitsBeforeIndex(remainingDigitCount, dw0T, ascii, ich)
+        }
         return digitPrintCount
     }
 
@@ -1174,11 +1178,15 @@ object Decimal128TextCodec {
             signLen = 1
             magnitude = -v
         }
-        val digitLen = when {
-            magnitude >= 1000 -> 4
-            magnitude >= 100 -> 3
-            magnitude >= 10 -> 2
-            else -> 1
+        val digitLen: Int
+        if (magnitude >= 1000) {
+            digitLen = 4
+        } else if (magnitude >= 100) {
+            digitLen = 3
+        } else if (magnitude >= 10) {
+            digitLen = 2
+        } else {
+            digitLen = 1
         }
         renderTailDigitsBeforeIndex(digitLen, magnitude.toLong(), out, off + signLen + digitLen)
         return signLen + digitLen
@@ -1210,8 +1218,9 @@ object Decimal128TextCodec {
             // non canonical IEEE 754-2019 3.5.2 c) 2)
             unsignedLT(MAX_PAYLOAD_HI, payloadHi) ||
             payloadHi == MAX_PAYLOAD_HI && unsignedLT(MAX_PAYLOAD_LO, payloadLo)
-        )
+        ) {
             return baseLen
+        }
         val digitLen = calcDigitLen128(payloadHi, payloadLo)
         u128ToAscii(digitLen, payloadHi, payloadLo, out, baseLen)
         return baseLen + digitLen
@@ -1258,11 +1267,17 @@ object Decimal128TextCodec {
         val decimalPointLen = 1
         val totalLen = signLen + leadingZeroCount + decimalPointLen + digitLen
         out[0] = ascii_minus
-        for (i in signLen..leadingZeroCount) // there is one extra here
+        var i = signLen
+        while (i <= leadingZeroCount) { // there is one extra here
             out[i] = ascii_0
+            i += 1
+        }
         u128ToAscii(digitLen, dw1, dw0, out, signLen + leadingZeroCount)
-        for (i in totalLen - 1 downTo totalLen - digitsRightOfDecimal)
-            out[i] = out[i - 1]
+        var j = totalLen - 1
+        while (j >= totalLen - digitsRightOfDecimal) {
+            out[j] = out[j - 1]
+            j -= 1
+        }
         out[totalLen - digitsRightOfDecimal - 1] = ascii_dot
         return totalLen
     }
@@ -1279,11 +1294,15 @@ object Decimal128TextCodec {
         val expELen = 1
         val expSignLen = 1
         val expSignByte = if (eExp < 0) ascii_minus else ascii_plus
-        val expDigitLen = when {
-            eExpAbs >= 1000 -> 4
-            eExpAbs >= 100 -> 3
-            eExpAbs >= 10 -> 2
-            else -> 1
+        val expDigitLen: Int
+        if (eExpAbs >= 1000) {
+            expDigitLen = 4
+        } else if (eExpAbs >= 100) {
+            expDigitLen = 3
+        } else if (eExpAbs >= 10) {
+            expDigitLen = 2
+        } else {
+            expDigitLen = 1
         }
         val totalLen = signLen + decimalPointLen + digitLen + expELen + expSignLen + expDigitLen
         out[0] = ascii_minus
@@ -1307,10 +1326,12 @@ object Decimal128TextCodec {
     private fun fnzAscii(out: ByteArray, sign: Boolean, qExp: Int, dw1: Long, dw0: Long): Int {
         val digitLen = calcDigitLen128(dw1, dw0)
         val eExp = qExp + (digitLen - 1)
-        if (qExp == 0)
+        if (qExp == 0) {
             return fnzToIntegerAscii(out, sign, digitLen, dw1, dw0)
-        if (qExp <= 0 && eExp >= -6)
+        }
+        if (qExp <= 0 && eExp >= -6) {
             return fnzToDecimalPointAscii(out, sign, qExp, digitLen, dw1, dw0)
+        }
         return fnzToNormalizedScientificAscii(out, sign, qExp, digitLen, dw1, dw0)
     }
 
@@ -1373,53 +1394,42 @@ object Decimal128TextCodec {
 
         val coeffHi: Long
         val qExp: Int
-        when {
-            // if the top 2 bits are not 0b11
-            combination shr (W5 - 2) != 0b11 -> {
-                //  IEEE754-2019 3.5.2 c) 2) i) -- p 21
-                //   If G0 and G1 together are one of 00, 01, or 10, then the biased
-                //   exponent E is formed from G0 through Gw+1 and the significand
-                //   is formed from bits Gw+2 through the end of the encoding (including T).
-                //
-                // w+5=17 w=12 Gw+1=G13 Gw+2=G14
-                // the top 14 bits of the combination field represent the biased exponent ...
-                val biasedExponentE = combination shr 3
-                qExp = biasedExponentE - BIAS
-                // ... and the bottom 3 bits are the most significant bits of the significand
-                // coeff/significand is 3 + 110 == 113 ... but that's not all ... see below
-                coeffHi = (combination and 0x07).toLong()
-            }
-
-            combination shr (W5 - 4) != 0b1111 -> {
-                // IEEE754-2019 3.5.2 c) 2) ii) -- p 21
-                //  If G0 and G1 together are 11 and G2 and G3 together are one
-                //  of 00, 01, or 10, then the biased exponent E is formed from
-                //  G2 through Gw+3 and the significand is formed by prefixing
-                //  the 4 bits (8 + Gw+4) to T.
-                //
-                // w+5=17 w=12 Gw+3=G15 Gw+4=G16
-                //
-                val biasedExponentE = (combination ushr 1) and ((1 shl (W5 - 5 + 2)) - 1)
-                qExp = biasedExponentE - BIAS
-                coeffHi = 8L + (combination and 1).toLong()
-            }
+        if (combination shr (W5 - 2) != 0b11) {
+            //  IEEE754-2019 3.5.2 c) 2) i) -- p 21
+            //   If G0 and G1 together are one of 00, 01, or 10, then the biased
+            //   exponent E is formed from G0 through Gw+1 and the significand
+            //   is formed from bits Gw+2 through the end of the encoding (including T).
+            //
+            // w+5=17 w=12 Gw+1=G13 Gw+2=G14
+            // the top 14 bits of the combination field represent the biased exponent ...
+            val biasedExponentE = combination shr 3
+            qExp = biasedExponentE - BIAS
+            // ... and the bottom 3 bits are the most significant bits of the significand
+            // coeff/significand is 3 + 110 == 113 ... but that's not all ... see below
+            coeffHi = (combination and 0x07).toLong()
+        } else if (combination shr (W5 - 4) != 0b1111) {
+            // IEEE754-2019 3.5.2 c) 2) ii) -- p 21
+            //  If G0 and G1 together are 11 and G2 and G3 together are one
+            //  of 00, 01, or 10, then the biased exponent E is formed from
+            //  G2 through Gw+3 and the significand is formed by prefixing
+            //  the 4 bits (8 + Gw+4) to T.
+            //
+            // w+5=17 w=12 Gw+3=G15 Gw+4=G16
+            //
+            val biasedExponentE = (combination ushr 1) and ((1 shl (W5 - 5 + 2)) - 1)
+            qExp = biasedExponentE - BIAS
+            coeffHi = 8L + (combination and 1).toLong()
+        } else if ((combination shr (W5 - 5)) == 0b11110) {
             // if the top 5 bits are 0b11110 then Infinity
-            (combination shr (W5 - 5)) == 0b11110 -> {
-                return infAscii(out, sign)
-            }
-            // if the top 5 bits are 0x11111 then NaN
-            (combination shr (W5 - 5)) == 0b11111 -> {
-                // with the next bit determining signaling NaN
-                val payloadHi = coeffTHi
-                val payloadLo = bid128Lo
-                val isSignaling = ((combination shr (W5 - 6)) and 1) != 0
-                return nanAscii(out, sign, isSignaling, payloadHi, payloadLo)
-            }
-
-            else -> {
-                // all possible cases were covered above
-                throw IllegalStateException()
-            }
+            return infAscii(out, sign)
+        } else {
+            // if the top 5 bits are 0b11111 then NaN,
+            // with the next bit determining signaling NaN
+            verify { (combination shr (W5 - 5)) == 0b11111 }
+            val payloadHi = coeffTHi
+            val payloadLo = bid128Lo
+            val isSignaling = ((combination shr (W5 - 6)) and 1) != 0
+            return nanAscii(out, sign, isSignaling, payloadHi, payloadLo)
         }
         val dw1 = ((coeffHi shl (T_WIDTH - 64)) or coeffTHi)
         val dw0 = bid128Lo
@@ -1462,32 +1472,24 @@ object Decimal128TextCodec {
         var isNaN = false
         var isSignaling = false
 
-        when {
+        if (combination shr (W5 - 2) != 0b11) {
             // G0G1 is 00, 01 or 10: leading digit 0..7, exponent MSBs in G0G1
-            combination shr (W5 - 2) != 0b11 -> {
-                val expMSB = combination shr (W5 - 2)
-                qExp = ((expMSB shl w) or expContinuation) - BIAS
-                d0 = ((combination shr w) and 0b111).toLong()
-            }
-
+            val expMSB = combination shr (W5 - 2)
+            qExp = ((expMSB shl w) or expContinuation) - BIAS
+            d0 = ((combination shr w) and 0b111).toLong()
+        } else if (combination shr (W5 - 4) != 0b1111) {
             // G0G1 is 11 and G2G3 is not 11: leading digit 8..9, exponent MSBs in G2G3
-            combination shr (W5 - 4) != 0b1111 -> {
-                val expMSB = (combination shr (W5 - 4)) and 0b11
-                qExp = ((expMSB shl w) or expContinuation) - BIAS
-                d0 = 8L + ((combination shr w) and 0b1).toLong()
-            }
-
-            (combination shr (W5 - 5)) == 0b11110 -> {
-                return infAscii(out, sign)
-            }
-
-            else -> {
-                verify { (combination shr (W5 - 5)) == 0b11111 }
-                isNaN = true
-                isSignaling = ((combination shr (W5 - 6)) and 1) != 0
-                d0 = 0L
-                qExp = 0
-            }
+            val expMSB = (combination shr (W5 - 4)) and 0b11
+            qExp = ((expMSB shl w) or expContinuation) - BIAS
+            d0 = 8L + ((combination shr w) and 0b1).toLong()
+        } else if ((combination shr (W5 - 5)) == 0b11110) {
+            return infAscii(out, sign)
+        } else {
+            verify { (combination shr (W5 - 5)) == 0b11111 }
+            isNaN = true
+            isSignaling = ((combination shr (W5 - 6)) and 1) != 0
+            d0 = 0L
+            qExp = 0
         }
 
         // Rebuild the binary coefficient from the declets. The leading digit
@@ -1509,10 +1511,12 @@ object Decimal128TextCodec {
             dw1 = mulhi64(binHi, TEN_POW_18) + carry
         }
 
-        if (isNaN)
+        if (isNaN) {
             return nanAscii(out, sign, isSignaling, dw1, dw0)
-        if ((dw1 or dw0) == 0L)
+        }
+        if ((dw1 or dw0) == 0L) {
             return zerAscii(out, sign, qExp)
+        }
         return fnzAscii(out, sign, qExp, dw1, dw0)
     }
 
@@ -1593,10 +1597,11 @@ object Decimal128TextCodec {
      * rounding, clamping and the underflow region -- is format-neutral.
      */
     private fun setFinite(out: LongArray, formatIsBid: Boolean, sign: Boolean, qExp: Int, dw1: Long, dw0: Long) {
-        if (formatIsBid)
+        if (formatIsBid) {
             bid128SetFinite(out, sign, qExp, dw1, dw0)
-        else
+        } else {
             dpd128SetFinite(out, sign, qExp, dw1, dw0)
+        }
     }
 
     private fun bid128SetNaN(out: LongArray, sign: Boolean,
@@ -1642,10 +1647,11 @@ object Decimal128TextCodec {
      */
     private fun setNaN(out: LongArray, formatIsBid: Boolean, sign: Boolean,
                        isSignaling: Boolean, payloadDw1: Long, payloadDw0: Long) {
-        if (formatIsBid)
+        if (formatIsBid) {
             bid128SetNaN(out, sign, isSignaling, payloadDw1, payloadDw0)
-        else
+        } else {
             dpd128SetNaN(out, sign, isSignaling, payloadDw1, payloadDw0)
+        }
     }
 
     // ------------------------------------------------------------------
@@ -1670,10 +1676,12 @@ object Decimal128TextCodec {
      * compares against the precomputed POW10[34] constant.
      */
     private inline fun coeffQExpFit(dw1: Long, dw0: Long, qExp: Int): Boolean {
-        if (qExp < Q_MIN || qExp > Q_MAX)
+        if (qExp < Q_MIN || qExp > Q_MAX) {
             return false
-        if (dw1.countLeadingZeroBits() > K_WIDTH - 113)
+        }
+        if (dw1.countLeadingZeroBits() > K_WIDTH - 113) {
             return true
+        }
         val pow10Offset = 34 shl 1
         val maxxHi = POW10[pow10Offset + 1]
         return unsignedLT(dw1, maxxHi) || dw1 == maxxHi && unsignedLT(dw0, POW10[pow10Offset])
@@ -1749,12 +1757,12 @@ object Decimal128TextCodec {
             totalResidue == GT_HALF || totalResidue == HALF && (dw0T and 1L) != 0L
         if (roundUp) {
             // apply rounding
-            ++dw0T
+            dw0T += 1
             dw1T += if (dw0T == 0L) 1L else 0L
             if (dw1T == MAXX_COEFF_34_HI && dw0T == MAXX_COEFF_34_LO) {
                 dw1T = MIN_PRECISION_34_COEFF_HI
                 dw0T = MIN_PRECISION_34_COEFF_LO
-                ++qExpT
+                qExpT += 1
             }
         }
         setFinite(out, formatIsBid, sign, qExpT, dw1T, dw0T)
@@ -1785,18 +1793,14 @@ object Decimal128TextCodec {
         val truncationNeeded = Q_MIN - qExp
         val digitLen = calcDigitLen128(dw1, dw0)
         verify { digitLen <= 34 }
-        when {
-            truncationNeeded > digitLen -> {
-                // Result is swamped - becomes zero with roundTiesToEven
-                // This is always inexact
-                roundAndFinalizeFinite(out, formatIsBid, sign, Q_MIN, 0L, 0L, LT_HALF)
-            }
-
-            truncationNeeded == digitLen ->
-                finalizeUnderflowBoundary(out, formatIsBid, sign, dw1, dw0, residue)
-
-            else ->
-                finalizeSubnormal(out, formatIsBid, sign, qExp, dw1, dw0, residue)
+        if (truncationNeeded > digitLen) {
+            // Result is swamped - becomes zero with roundTiesToEven
+            // This is always inexact
+            roundAndFinalizeFinite(out, formatIsBid, sign, Q_MIN, 0L, 0L, LT_HALF)
+        } else if (truncationNeeded == digitLen) {
+            finalizeUnderflowBoundary(out, formatIsBid, sign, dw1, dw0, residue)
+        } else {
+            finalizeSubnormal(out, formatIsBid, sign, qExp, dw1, dw0, residue)
         }
     }
 
@@ -1909,14 +1913,14 @@ object Decimal128TextCodec {
         val applyRounding = totalResidue == GT_HALF || totalResidue == HALF && (dw0 and 1L) != 0L
         if (applyRounding) {
             // step 6.1: increment
-            ++dw0
+            dw0 += 1
             dw1 += if (dw0 == 0L) 1L else 0L
 
             // step 6.2: rollover
             if (dw1 == MAXX_COEFF_34_HI && dw0 == MAXX_COEFF_34_LO) {
                 dw1 = MIN_PRECISION_34_COEFF_HI
                 dw0 = MIN_PRECISION_34_COEFF_LO
-                ++qExp
+                qExp += 1
             }
         }
 
@@ -1926,10 +1930,11 @@ object Decimal128TextCodec {
         if (qExp > Q_MAX) {
             val qExcess = qExp - Q_MAX
             val digitLen = calcDigitLen128(dw1, dw0)
-            if (digitLen + qExcess <= 34)
+            if (digitLen + qExcess <= 34) {
                 finalizeClamping(out, formatIsBid, sign, qExp, dw1, dw0)
-            else
+            } else {
                 finalizeOverflow(out, sign)
+            }
             return
         }
         setFinite(out, formatIsBid, sign, qExp, dw1, dw0)
@@ -2000,94 +2005,97 @@ object Decimal128TextCodec {
         var exp = 0
 
         while (isDigit(ch) || ch == '.'.code || ch == '_'.code) {
-            when (ch) {
-                in '0'.code..'9'.code -> {
-                    val d = ch - '0'.code
-                    hasCoefficientDigit = true
-                    // count while flushing leading zeros
-                    significantDigitCount += (-(significantDigitCount or d)) ushr 31
-                    when {
-                        significantDigitCount <= 19 -> accum19a = (accum19a * 10L) + d.toLong()
-                        significantDigitCount <= 34 -> accum19b = (accum19b * 10L) + d.toLong()
-                        significantDigitCount == 34 + 1 ->
-                            residue = residueFromDecimalDigit(d)
-
-                        else ->
-                            residue = residueMerge(residue, residueFromDecimalDigit(d))
-                    }
-                    if (hasDot)
-                        ++fractionalDigitCount
-                    prevWasDigit = true
-                    afterUnderscore = false
+            if (isDigit(ch)) {
+                val d = ch - '0'.code
+                hasCoefficientDigit = true
+                // count while flushing leading zeros
+                significantDigitCount += (-(significantDigitCount or d)) ushr 31
+                if (significantDigitCount <= 19) {
+                    accum19a = (accum19a * 10L) + d.toLong()
+                } else if (significantDigitCount <= 34) {
+                    accum19b = (accum19b * 10L) + d.toLong()
+                } else if (significantDigitCount == 34 + 1) {
+                    residue = residueFromDecimalDigit(d)
+                } else {
+                    residue = residueMerge(residue, residueFromDecimalDigit(d))
                 }
-
-                '_'.code -> when {
-                    !prevWasDigit -> return "INVALID_UNDERSCORE_LOCATION"
-                    else -> {
-                        prevWasDigit = false
-                        afterUnderscore = true
-                    }
+                if (hasDot) {
+                    fractionalDigitCount += 1
                 }
-
-                '.'.code -> when {
-                    afterUnderscore -> return "INVALID_UNDERSCORE_LOCATION"
-                    hasDot -> return "DOUBLE_DOT"
-                    else -> {
-                        hasDot = true
-                        prevWasDigit = false
-                    }
+                prevWasDigit = true
+                afterUnderscore = false
+            } else if (ch == '_'.code) {
+                if (!prevWasDigit) {
+                    return "INVALID_UNDERSCORE_LOCATION"
                 }
+                prevWasDigit = false
+                afterUnderscore = true
+            } else { // '.'
+                if (afterUnderscore) {
+                    return "INVALID_UNDERSCORE_LOCATION"
+                }
+                if (hasDot) {
+                    return "DOUBLE_DOT"
+                }
+                hasDot = true
+                prevWasDigit = false
             }
-            ch = codeAt(str, pos++)
+            ch = codeAt(str, pos)
+            pos += 1
         }
-        if (afterUnderscore)
+        if (afterUnderscore) {
             return "INVALID_UNDERSCORE_LOCATION"
-        if (!hasCoefficientDigit)
+        }
+        if (!hasCoefficientDigit) {
             return "NO_COEFFICIENT_DIGIT"
+        }
         // this path has at least one digit
         if (ch == 'E'.code || ch == 'e'.code) {
-            ch = codeAt(str, pos++)
+            ch = codeAt(str, pos)
+            pos += 1
             if (ch == '+'.code || ch == '-'.code) {
                 expSign = ch == '-'.code
-                ch = codeAt(str, pos++)
+                ch = codeAt(str, pos)
+                pos += 1
             }
             var hasExpDigit = false
             var expSignificantDigitCount = 0
             prevWasDigit = false
             afterUnderscore = false
             while (isDigit(ch) || ch == '_'.code) {
-                when (ch) {
-                    '_'.code -> when {
-                        !prevWasDigit -> return "INVALID_UNDERSCORE_LOCATION"
-                        else -> {
-                            prevWasDigit = false
-                            afterUnderscore = true
-                        }
+                if (ch == '_'.code) {
+                    if (!prevWasDigit) {
+                        return "INVALID_UNDERSCORE_LOCATION"
                     }
-
-                    else -> {
-                        hasExpDigit = true
-                        val eDigit = ch - '0'.code
-                        // count while flushing leading zeros
-                        expSignificantDigitCount +=
-                            (-(expSignificantDigitCount or eDigit)) ushr 31
-                        exp = exp * 10 + eDigit
-                        prevWasDigit = true
-                        afterUnderscore = false
-                    }
+                    prevWasDigit = false
+                    afterUnderscore = true
+                } else {
+                    hasExpDigit = true
+                    val eDigit = ch - '0'.code
+                    // count while flushing leading zeros
+                    expSignificantDigitCount +=
+                        (-(expSignificantDigitCount or eDigit)) ushr 31
+                    exp = exp * 10 + eDigit
+                    prevWasDigit = true
+                    afterUnderscore = false
                 }
-                ch = codeAt(str, pos++)
+                ch = codeAt(str, pos)
+                pos += 1
             }
-            if (afterUnderscore)
+            if (afterUnderscore) {
                 return "INVALID_UNDERSCORE_LOCATION"
-            if (!hasExpDigit)
+            }
+            if (!hasExpDigit) {
                 return "NO_EXPONENT_DIGIT"
+            }
             // clamp exp to 9999 once after the loop
-            if (expSignificantDigitCount > 4)
+            if (expSignificantDigitCount > 4) {
                 exp = 9999
+            }
         }
-        if (ch != -1)
+        if (ch != -1) {
             return "UNEXPECTED_CHAR"
+        }
         // we have at least one digit
         var dw0 = accum19a
         var dw1 = 0L
@@ -2120,19 +2128,24 @@ object Decimal128TextCodec {
         var ch = chFirst
         var chPrevCode = 0
         val target = "infinity"
-        for (i in 0 until 8) {
+        var i = 0
+        while (i < 8) {
             val targetCode = target[i].code
             if (ch or 0x20 != targetCode) {
-                if (ch == -1)
+                if (ch == -1) {
                     break
-                else
+                } else {
                     return "FAILURE_PARSING_INFINITY"
+                }
             }
             chPrevCode = ch or 0x20
-            ch = codeAt(str, pos++)
+            ch = codeAt(str, pos)
+            pos += 1
+            i += 1
         }
-        if (ch != -1 || (chPrevCode != 'f'.code && chPrevCode != 'y'.code))
+        if (ch != -1 || (chPrevCode != 'f'.code && chPrevCode != 'y'.code)) {
             return "FAILURE_PARSING_INFINITY"
+        }
         out[0] = INF_PATTERN_HI or if (sign) SIGN_BIT else 0L
         out[1] = 0L
         return null
@@ -2168,19 +2181,26 @@ object Decimal128TextCodec {
         var ch = chFirst
         val hasS = (ch or 0x20) == 's'.code
         val hasQ = (ch or 0x20) == 'q'.code
-        if (hasQ or hasS)
-            ch = codeAt(str, pos++)
+        if (hasQ or hasS) {
+            ch = codeAt(str, pos)
+            pos += 1
+        }
         if (((ch or 0x20) != 'n'.code) ||
-            ((codeAt(str, pos++) or 0x20) != 'a'.code) ||
-            ((codeAt(str, pos++) or 0x20) != 'n'.code)
-        )
+            ((codeAt(str, pos) or 0x20) != 'a'.code) ||
+            ((codeAt(str, pos + 1) or 0x20) != 'n'.code)
+        ) {
             return "FAILURE_PARSING_NAN"
+        }
+        pos += 2
         var payloadDw0 = 0L
         var payloadDw1 = 0L
-        ch = codeAt(str, pos++)
+        ch = codeAt(str, pos)
+        pos += 1
         val hasParen = ch == '('.code
-        if (hasParen)
-            ch = codeAt(str, pos++)
+        if (hasParen) {
+            ch = codeAt(str, pos)
+            pos += 1
+        }
         if (hasParen || ch != -1) {
             var accumDigitCount = 0
             var accum19a = 0L
@@ -2193,21 +2213,26 @@ object Decimal128TextCodec {
                 // zeros and a one is over the limit and reads as zero.
                 // Leading zeros contribute nothing to the accumulators, so
                 // the value of a payload within the limit is unaffected.
-                ++accumDigitCount
-                if (accumDigitCount <= 19)
+                accumDigitCount += 1
+                if (accumDigitCount <= 19) {
                     accum19a = (accum19a * 10L) + d.toLong()
-                else
+                } else {
                     accum19b = (accum19b * 10L) + d.toLong()
-                ch = codeAt(str, pos++)
+                }
+                ch = codeAt(str, pos)
+                pos += 1
             }
-            if (accumDigitCount == 0)
+            if (accumDigitCount == 0) {
                 return "FAILURE_PARSING_NAN"
+            }
             if (hasParen) {
                 // the ')' must be present and must end the input
-                if (ch != ')'.code)
+                if (ch != ')'.code) {
                     return "FAILURE_PARSING_NAN"
-                if (codeAt(str, pos++) != -1)
+                }
+                if (codeAt(str, pos) != -1) {
                     return "FAILURE_PARSING_NAN"
+                }
             } else if (ch != -1) {
                 return "FAILURE_PARSING_NAN"
             }
@@ -2246,20 +2271,27 @@ object Decimal128TextCodec {
      */
     private fun encodeStringOrError(out: LongArray, formatIsBid: Boolean, str: String): String? {
         var pos = 0
-        val chFirst = codeAt(str, pos++)
+        val chFirst = codeAt(str, pos)
+        pos += 1
         var ch = chFirst
         val sign = ch == '-'.code
-        if (ch == '+'.code || ch == '-'.code)
-            ch = codeAt(str, pos++)
-        if (isDigit(ch) || ch == '.'.code)
+        if (ch == '+'.code || ch == '-'.code) {
+            ch = codeAt(str, pos)
+            pos += 1
+        }
+        if (isDigit(ch) || ch == '.'.code) {
             return parseFiniteValueText(out, formatIsBid, sign, ch, str, pos)
+        }
         val chLower = ch or 0x20
-        if (chLower == 'i'.code)
+        if (chLower == 'i'.code) {
             return parseInfinityText(out, sign, ch, str, pos)
-        if (chLower == 'n'.code || chLower == 's'.code || chLower == 'q'.code)
+        }
+        if (chLower == 'n'.code || chLower == 's'.code || chLower == 'q'.code) {
             return parseNanText(out, formatIsBid, sign, ch, str, pos)
-        if (chFirst == -1)
+        }
+        if (chFirst == -1) {
             return "EMPTY_STRING"
+        }
         return "INVALID_FORMAT"
     }
 
