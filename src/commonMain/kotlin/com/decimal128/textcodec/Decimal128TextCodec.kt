@@ -93,6 +93,9 @@ object Decimal128TextCodec {
     // Internal-state assertions
     // ------------------------------------------------------------------
 
+    /**
+     * Unconditional abort marking unreachable code.
+     */
     private fun impossible(message: String): Nothing =
         throw IllegalStateException(
             "decimal128-text-codec: impossible state: " + message)
@@ -398,12 +401,11 @@ object Decimal128TextCodec {
     fun dpd128Parse(out: LongArray, str: String): String? =
         parseInto(out, formatIsBid = false, str = str)
 
-    /*
-     * `out` is written on both paths -- the encoding on success, the canonical
-     * positive quiet NaN on failure -- so the caller never reads back what was
-     * there before the call. That is why a failure is reported beside the value
-     * rather than in place of it: a caller who discards the message still holds
-     * a legal IEEE 754-2019 datum.
+    /**
+     * The encoding is written on both paths -- the encoding on success, the canonical positive
+     * quiet NaN on failure -- so the caller never reads back what was there before the call.
+     * That is why a failure is reported beside the value rather than in place of it: a caller
+     * who discards the message still holds a legal IEEE 754-2019 datum.
      */
     private fun parseInto(out: LongArray, formatIsBid: Boolean, str: String): String? {
         demand(out.size >= 2, "out must have size >= 2")
@@ -631,26 +633,24 @@ object Decimal128TextCodec {
     // ------------------------------------------------------------------
 
     /**
-     * Unsigned compare of two `Long` values, by flipping the sign bit
-     * before doing a signed compare.
+     * Unsigned compare of two 64-bit values, by flipping the sign bit before doing a signed
+     * compare.
      */
     private inline fun unsignedCmp(x: Long, y: Long): Int =
         (x xor Long.MIN_VALUE).compareTo(y xor Long.MIN_VALUE)
 
     /**
-     * Unsigned less-than test for two `Long` values.
+     * Unsigned less-than test for two 64-bit values.
      */
     private inline fun unsignedLT(x: Long, y: Long): Boolean =
         (x xor Long.MIN_VALUE) < (y xor Long.MIN_VALUE)
 
     /**
      * Compute the high 64 bits of the 128-bit unsigned product `x * y`.
-     *
-     * Splits each operand into 32-bit halves, computes four 32×32 → 64
-     * partial products, and assembles the high 64 bits with proper carry
-     * propagation through the middle.
      */
     private inline fun mulhi64(x: Long, y: Long): Long {
+        // Splits each operand into 32-bit halves, computes four 32x32 -> 64 partial products,
+        // and assembles the high 64 bits with proper carry propagation through the middle.
         val xLo = x and 0xFFFFFFFFL
         val xHi = x ushr 32
         val yLo = y and 0xFFFFFFFFL
@@ -671,8 +671,8 @@ object Decimal128TextCodec {
     }
 
     /**
-     * Compute the bit-length of a 128-bit unsigned value: the position of
-     * the highest set bit, plus one. Returns 0 for the zero value.
+     * Compute the bit-length of a 128-bit unsigned value: the position of the highest set bit,
+     * plus one. Returns 0 for the zero value.
      */
     private inline fun calcBitLen128(dw1: Long, dw0: Long): Int {
         return if (dw1 != 0L) 128 - dw1.countLeadingZeroBits()
@@ -681,13 +681,11 @@ object Decimal128TextCodec {
     }
 
     /**
-     * Compute the decimal digit count of a 128-bit unsigned value.
-     *
-     * Uses the standard `log10/log2` approximation: for any non-zero
-     * `bitLen`, `(bitLen * 1233) >>> 12` is `floor(bitLen * log10(2))`,
-     * which is either the exact digit count or one too small. A single
-     * unsigned 128-bit compare against the next-larger power of 10 in
-     * [POW10] resolves the off-by-one.
+     * Compute the decimal digit count of a 128-bit unsigned value. Uses the standard
+     * log10/log2 approximation: for any non-zero `bitLen`, `(bitLen * 1233) >> 12` is
+     * `floor(bitLen * log10(2))`, which is either the exact digit count or one too small. A
+     * single unsigned 128-bit compare against the next-larger power of 10 in `POW10` resolves
+     * the off-by-one.
      */
     private inline fun calcDigitLen128(dw1: Long, dw0: Long): Int {
         val bitLen = calcBitLen128(dw1, dw0)
@@ -705,10 +703,11 @@ object Decimal128TextCodec {
     }
 
     /**
-     * Multiply a 128-bit unsigned value by `10^pow10` and add a 64-bit integer `a`,
-     * writing the 128-bit result into `out[0]` (high) and `out[1]` (low).
+     * Multiply a 64-bit unsigned value `x` by `10^pow10` and add a 64-bit integer `a`,
+     * producing the 128-bit result.
      */
     private inline fun u128FmaPow10(out: LongArray, x: Long, pow10: Int, a: Long) {
+        // The 128-bit result goes to out[0] (high) and out[1] (low).
         val y = POW10[pow10 shl 1]
         val prodLo = x * y
         val prodHi = mulhi64(x, y)
@@ -723,11 +722,10 @@ object Decimal128TextCodec {
     // ------------------------------------------------------------------
 
     /**
-     * Divide a 113-bit unsigned coefficient by `10^pow10` for `pow10` in
-     * `1..9`. Factors `10^pow10` as `2^pow10 * 5^pow10`: the low `pow10`
-     * bits are extracted directly as the low part of the remainder, then
-     * the shifted value is divided by `5^pow10` using two hardware
-     * `Long` divides.
+     * Divide a 113-bit unsigned coefficient by `10^pow10` for `pow10` in 1..9, producing the
+     * quotient and the remainder. Factors `10^pow10` as `2^pow10 * 5^pow10`: the low `pow10`
+     * bits are extracted directly as the low part of the remainder, then the shifted value is
+     * divided by `5^pow10` using two hardware 64-bit divides.
      */
     private fun u113DivModPow10Max9(quotLongs: LongArray, dwHi: Long, dwLo: Long, pow10: Int): Long {
         verify { pow10 in 1..9 }
@@ -764,16 +762,15 @@ object Decimal128TextCodec {
     // ------------------------------------------------------------------
 
     /**
-     * Classify a single discarded decimal digit (0..9) as [EXACT],
-     * [LT_HALF], [HALF], or [GT_HALF] via lookup in [DIGIT_MAP].
+     * Classify a single discarded decimal digit (0..9) as `EXACT`, `LT_HALF`, `HALF`, or
+     * `GT_HALF` via lookup in `DIGIT_MAP`.
      */
     private fun residueFromDecimalDigit(digit: Int): Int = (DIGIT_MAP shr (digit shl 1)) and 0x03
 
     /**
-     * Combine a primary [roundResidue] with a [stickyResidue] from
-     * less-significant digits, in the **round-bit-and-sticky-bit** style.
-     * The sticky residue is collapsed to a single "nonzero" bit and OR'd
-     * into the low bit of the round residue.
+     * Combine a primary `roundResidue` with a `stickyResidue` from less-significant digits, in
+     * the round-bit-and-sticky-bit style. The sticky residue is collapsed to a single
+     * "nonzero" bit and OR'd into the low bit of the round residue.
      */
     private fun residueMerge(roundResidue: Int, stickyResidue: Int): Int {
         val s = (stickyResidue and 1) or (stickyResidue ushr 1)
@@ -782,16 +779,12 @@ object Decimal128TextCodec {
     }
 
     /**
-     * Classify a 128-bit unsigned value relative to half of `10^pow10`,
-     * returning one of [EXACT], [LT_HALF], [HALF], or [GT_HALF].
-     *
-     * Used in the underflow boundary case where the entire coefficient is
-     * being discarded by truncation: the residue is determined by where
-     * the coefficient falls relative to half-of-the-truncation-divisor.
-     *
-     * Looks up `10^pow10` in the [POW10] table, halves it via a 128-bit
-     * shift right by 1, and compares against the input as an unsigned
-     * 128-bit value.
+     * Classify a 128-bit unsigned value relative to half of `10^pow10`, returning one of
+     * `EXACT`, `LT_HALF`, `HALF`, or `GT_HALF`. Used in the underflow boundary case where the
+     * entire coefficient is being discarded by truncation: the residue is determined by where
+     * the coefficient falls relative to half-of-the-truncation-divisor. Looks up `10^pow10` in
+     * the `POW10` table, halves it via a 128-bit shift right by 1, and compares against the
+     * input as an unsigned 128-bit value.
      */
     private fun residueFromValuePow10(dw1: Long, dw0: Long, pow10: Int): Int {
         if ((dw1 or dw0) == 0L) {
@@ -814,18 +807,18 @@ object Decimal128TextCodec {
     }
 
     /**
-     * Divide a 128-bit unsigned coefficient by `10^precisionTruncationNeeded`,
-     * returning the quotient via [out] and the round-and-sticky
-     * residue class as the return value. Truncates in chunks of up to 9
-     * digits via [u113DivModPow10Max9].
+     * Divide a 128-bit unsigned coefficient by `10^truncationNeeded`, producing the quotient
+     * and the round-and-sticky residue class of what was discarded. Truncates in chunks of up
+     * to 9 digits via `u113DivModPow10Max9`.
      */
-    private fun u128ScaleDownPow10(out: LongArray, dw1: Long, dw0: Long, precisionTruncationNeeded: Int): Int {
+    private fun u128ScaleDownPow10(out: LongArray, dw1: Long, dw0: Long, truncationNeeded: Int): Int {
+        // The quotient goes to out; the residue class is the return value.
         verify { (dw1 or dw0) != 0L }
-        verify { precisionTruncationNeeded > 0 && precisionTruncationNeeded < calcDigitLen128(dw1, dw0) }
+        verify { truncationNeeded > 0 && truncationNeeded < calcDigitLen128(dw1, dw0) }
         var scaleResidue = EXACT
         var dw1T = dw1
         var dw0T = dw0
-        var digitsRemaining = precisionTruncationNeeded
+        var digitsRemaining = truncationNeeded
         while (digitsRemaining > 0) {
             val stepPow10 = min(digitsRemaining, 9)
             val rem = u113DivModPow10Max9(out, dw1T, dw0T, stepPow10)
@@ -843,10 +836,8 @@ object Decimal128TextCodec {
     // ------------------------------------------------------------------
 
     /**
-     * Decode a 10-bit DPD declet (bits 9..0) into `0..999`.
-     *
-     * Mapping: bit9..bit0 as `p q r s t u v w x y`. Accepts the 24
-     * non-canonical declets as well as the 1000 canonical ones, per
+     * Decode a 10-bit DPD declet (bits 9..0) into 0..999. Mapping: bit9..bit0 as p q r s t u v
+     * w x y. Accepts the 24 non-canonical declets as well as the 1000 canonical ones, per
      * Cowlishaw's dpd2bcd.
      */
     private fun dpdDecodeDeclet(declet: Long): Long {
@@ -901,11 +892,10 @@ object Decimal128TextCodec {
     }
 
     /**
-     * Encode `0..999` into a 10-bit DPD declet, per Cowlishaw's bcd2dpd.
-     *
-     * The inverse of [dpdDecodeDeclet] over canonical declets. Non-canonical
-     * declets decode to a value that re-encodes to the canonical declet for
-     * that value, so encode(decode(x)) == x only for canonical x.
+     * Encode 0..999 into a 10-bit DPD declet, per Cowlishaw's bcd2dpd. The inverse of
+     * `dpdDecodeDeclet` over canonical declets. Non-canonical declets decode to a value that
+     * re-encodes to the canonical declet for that value, so `encode(decode(x)) == x` only for
+     * canonical x.
      */
     private fun dpdEncodeDeclet(n: Long): Long {
         verify { n in 0..999 }
@@ -959,11 +949,9 @@ object Decimal128TextCodec {
     }
 
     /**
-     * Decode up to seven packed DPD declets into a binary integer.
-     *
-     * Declets are ten bits each, least significant first. The topmost may be
-     * narrower than ten bits, which is how the coefficient's leading digit is
-     * carried: 0..9 encodes to itself as a declet.
+     * Decode up to seven packed DPD declets into a binary integer. Declets are ten bits each,
+     * least significant first. The topmost may be narrower than ten bits, which is how the
+     * coefficient's leading digit is carried: 0..9 encodes to itself as a declet.
      */
     private fun binFromDeclets(declets: Long): Long {
         var bin = 0L
@@ -980,8 +968,8 @@ object Decimal128TextCodec {
     }
 
     /**
-     * Encode a binary integer of at most 18 digits into six packed declets,
-     * least significant first. The inverse of [binFromDeclets] over that range.
+     * Encode a binary integer of at most 18 digits into six packed declets, least significant
+     * first. The inverse of `binFromDeclets` over that range.
      */
     private fun decletsFromBin(bin: Long): Long {
         verify { bin >= 0L && bin < TEN_POW_18 }
@@ -1003,21 +991,16 @@ object Decimal128TextCodec {
     // ------------------------------------------------------------------
 
     /**
-     * Render exactly 8 decimal digits of [dw] into [ascii], ending at
-     * `offMaxx`. Caller must ensure `dw < 10^8`; the function pads with
-     * leading zeros if `dw` has fewer than 8 significant digits.
-     *
-     * Implemented as a binary cascade: `÷ 10^4` once to split into two
-     * 4-digit halves, then `÷ 10^2` twice to split each half into two
-     * 2-digit pairs, then `÷ 10` four times to extract individual digits.
-     * The 8 byte stores at the end are independent and benefit from a
-     * hoisted bounds check that lets the JIT elide per-store checks.
-     *
-     * Always writes exactly 8 bytes at offsets `offMaxx - 8` through
-     * `offMaxx - 1`. Throws [IndexOutOfBoundsException] if those offsets
-     * are not within [ascii].
+     * Render exactly 8 decimal digits of `dw` into `ascii`, ending at `offMaxx`. Caller must
+     * ensure `dw < 10^8`; the function pads with leading zeros if `dw` has fewer than 8
+     * significant digits. Implemented as a binary cascade: / 10^4 once to split into two
+     * 4-digit halves, then / 10^2 twice to split each half into two 2-digit pairs, then / 10
+     * four times to extract individual digits. Always writes exactly 8 bytes at offsets
+     * `offMaxx - 8` through `offMaxx - 1`.
      */
     private fun render8DigitsBeforeIndex(dw: Long, ascii: ByteArray, offMaxx: Int) {
+        // The 8 byte stores below are independent, and the demand on their range is the hoisted
+        // bounds check that lets the JIT elide per-store checks.
         val abcd = mulhi64(dw, M_U64_DIV_1E4) ushr S_U64_DIV_1E4
         val efgh = dw - (abcd * 10000L)
 
@@ -1052,27 +1035,21 @@ object Decimal128TextCodec {
     }
 
     /**
-     * Render exactly [renderDigitCount] decimal digits of [dw] into [ascii],
-     * ending at `offMaxx`. Pads with leading zeros if `dw` has fewer
-     * significant digits than `renderDigitCount`.
+     * Render exactly `renderDigitCount` decimal digits of `dw` into `ascii`, ending at
+     * `offMaxx`. Pads with leading zeros if `dw` has fewer significant digits than
+     * `renderDigitCount`. Two phases:
      *
-     * Two phases:
+     * - While at least 4 digits remain: peel 4 digits per iteration via / 10^4 followed by a
+     *   2-digit / 1-digit cascade.
+     * - For the remaining 0..3 digits: peel one digit at a time via / 10 through reciprocal
+     *   multiplication.
      *
-     *  1. While at least 4 digits remain: peel 4 digits per iteration
-     *     via `÷ 10^4` followed by a 2-digit / 1-digit cascade. Hoisted
-     *     bounds check enables bounds check elimination within the
-     *     iteration.
-     *
-     *  2. For the remaining 0–3 digits: peel one digit at a time via
-     *     `÷ 10` thru reciprocal multiplication.
-     *
-     * Always writes exactly `renderDigitCount` bytes at offsets
-     * `offMaxx - renderDigitCount` through `offMaxx - 1`.
-     *
-     * @throws IllegalArgumentException if the 4-digit phase would write
-     *         outside [ascii]
+     * Always writes exactly `renderDigitCount` bytes at offsets `offMaxx - renderDigitCount`
+     * through `offMaxx - 1`.
      */
     private fun renderTailDigitsBeforeIndex(renderDigitCount: Int, dw: Long, ascii: ByteArray, offMaxx: Int) {
+        // In the 4-digit phase the demand on the write range is the hoisted bounds check that
+        // enables bounds-check elimination within the iteration.
         var t = dw
         var remainingDigitCount = renderDigitCount
         var ib = offMaxx
@@ -1108,31 +1085,24 @@ object Decimal128TextCodec {
     // -- encode from String --------------------------------------------------------
 
     /**
-     * Render a 128-bit unsigned integer as `digitPrintCount` decimal digits
-     * into [ascii], ending at offset `off + digitPrintCount`.
+     * Render a 128-bit unsigned integer as `digitPrintCount` decimal digits into `ascii`,
+     * ending at offset `off + digitPrintCount`. Three phases:
      *
-     * Three phases:
+     * - While `dw1T != 0`: peel 8 digits per outer iteration via three / 10^8 divisions on
+     *   rotating 96-bit chunks, using `mulhi64` for the high half of each multi-word divide.
+     * - Once the value fits in 64 bits: peel 8 digits at a time via a single / 10^8 per
+     *   iteration.
+     * - For 1..7 leftover digits: delegate to `renderTailDigitsBeforeIndex`.
      *
-     *  1. While `dw1T != 0`: peel 8 digits per outer iteration via three
-     *     `÷ 10^8` divisions on rotating 96-bit chunks, using
-     *     [mulhi64] for the high half of each multi-word divide.
-     *
-     *  2. Once the value fits in 64 bits: peel 8 digits at a time via a
-     *     single `÷ 10^8` per iteration.
-     *
-     *  3. For 1–7 leftover digits: delegate to [renderTailDigitsBeforeIndex].
-     *
-     * Each 8-digit chunk is rendered by [render8DigitsBeforeIndex]. The
-     * caller must have allocated a buffer with at least
-     * `off + digitPrintCount` bytes, and is responsible for any leading-zero
-     * padding outside the rendered range.
-     *
-     * @return `digitPrintCount`, unchanged from the input
+     * Each 8-digit chunk is rendered by `render8DigitsBeforeIndex`. The caller must have
+     * allocated a buffer with at least `off + digitPrintCount` bytes, and is responsible for
+     * any leading-zero padding outside the rendered range.
      */
     private fun u128ToAscii(
         digitPrintCount: Int, dw1: Long, dw0: Long,
         ascii: ByteArray, off: Int
     ): Int {
+        // Returns digitPrintCount, unchanged from the input.
         var dw1T = dw1
         var dw0T = dw0
         var ich = off + digitPrintCount
@@ -1167,8 +1137,8 @@ object Decimal128TextCodec {
     }
 
     /**
-     * Write a signed decimal exponent at [off], returning its length. The
-     * magnitude never exceeds 6176, so it is at most four digits.
+     * Write a signed decimal exponent at `off`, returning its length. The magnitude never
+     * exceeds 6176, so it is at most four digits.
      */
     private fun appendInt(out: ByteArray, off: Int, v: Int): Int {
         var signLen = 0
@@ -1249,6 +1219,10 @@ object Decimal128TextCodec {
         return baseLen + appendInt(out, baseLen, qExp)
     }
 
+    /**
+     * Format a finite non-zero value with qExp == 0 as a plain integer sequence: no radix
+     * point, no exponent.
+     */
     private fun fnzToIntegerAscii(out: ByteArray, sign: Boolean, digitLen: Int, dw1: Long, dw0: Long): Int {
         verify { digitLen > 0 }
         val signLen = if (sign) 1 else 0
@@ -1257,6 +1231,12 @@ object Decimal128TextCodec {
         return signLen + digitLen
     }
 
+    /**
+     * Format a finite non-zero value in fixed-point notation, with an explicit radix point and
+     * the appropriate number of leading zeros -- "0.00012345". Renders the coefficient digits,
+     * then shifts the trailing digits right by one position to open a slot for the radix
+     * point. Leading zeros are written directly into the buffer before the digits.
+     */
     private fun fnzToDecimalPointAscii(
         out: ByteArray, sign: Boolean, qExp: Int,
         digitLen: Int, dw1: Long, dw0: Long
@@ -1282,6 +1262,13 @@ object Decimal128TextCodec {
         return totalLen
     }
 
+    /**
+     * Format a finite non-zero value in normalized scientific notation -- "1.234E+5",
+     * "-9.99E-200". Renders the coefficient digits, inserts a radix point after the leading
+     * digit when there is more than one, then appends E, the exponent sign and the absolute
+     * exponent. The sign is always written: + for non-negative exponents, - for negative, per
+     * the GDAS to-scientific-string form.
+     */
     private fun fnzToNormalizedScientificAscii(
         out: ByteArray, sign: Boolean, qExp: Int,
         digitLen: Int, dw1: Long, dw0: Long
@@ -1319,9 +1306,9 @@ object Decimal128TextCodec {
     }
 
     /**
-     * Finite non-zero: pick the form. Integer when the quantum exponent is
-     * zero, fixed-point when it is negative and the adjusted exponent is at
-     * least `-6`, scientific otherwise -- the GDAS auto-select rule.
+     * Finite non-zero: pick the form. Integer when the quantum exponent is zero, fixed-point
+     * when it is negative and the adjusted exponent is at least -6, scientific otherwise --
+     * the GDAS auto-select rule.
      */
     private fun fnzAscii(out: ByteArray, sign: Boolean, qExp: Int, dw1: Long, dw0: Long): Int {
         val digitLen = calcDigitLen128(dw1, dw0)
@@ -1363,16 +1350,15 @@ object Decimal128TextCodec {
      * not wanted. The one exception is a TRAILING '+' in the exponent-form
      * zero, noted where it happens.
      * -------------------------------------------------------------------- */
+
     /**
-     * Render a BID128 encoding into the caller's buffer.
-     *
-     * Field extraction follows IEEE 754-2019 §3.5.2; the class it lands on
-     * — Infinity, NaN (quiet or signaling, with optional payload), zero
-     * (canonical or non-canonical), or finite non-zero — picks the leaf
-     * renderer. [bid128ToString] and [bid128ToAscii] both wrap what this
-     * writes.
+     * Render a BID128 encoding into the caller's buffer. Field extraction follows IEEE
+     * 754-2019 section 3.5.2; the class it lands on -- Infinity, NaN (quiet or signaling, with
+     * optional payload), zero (canonical or non-canonical), or finite non-zero -- picks the
+     * leaf renderer.
      */
     private fun decodeBid128toAscii(out: ByteArray, bid128Hi: Long, bid128Lo: Long): Int {
+        // bid128ToString and bid128ToAscii both wrap what this writes.
         // IEEE754-2019 Table 3.6-Decimal2 Interchange format parameters -- p 23
         // val p = 34 // precision in digits
         // val emax = 6144
@@ -1446,10 +1432,8 @@ object Decimal128TextCodec {
     }
 
     /**
-     * Render a DPD128 encoding into the caller's buffer.
-     *
-     * The peer of [decodeBid128toAscii]: both reduce an encoding to
-     * `(sign, qExp, coefficient)` and then dispatch to the same leaf
+     * Render a DPD128 encoding into the caller's buffer. The peer of `decodeBid128toAscii`:
+     * both reduce an encoding to (sign, qExp, coefficient) and then dispatch to the same leaf
      * renderers, which have never seen an interchange format.
      */
     private fun decodeDpd128toAscii(out: ByteArray, dpd128Hi: Long, dpd128Lo: Long): Int {
@@ -1525,18 +1509,14 @@ object Decimal128TextCodec {
     // ------------------------------------------------------------------
 
     /**
-     * Pack the sign, biased quantum exponent, and 113-bit coefficient into
-     * the BID128 encoding stored in [out].
-     *
-     * Always uses the short-form encoding (combination field top bits not
-     * `11`), which is correct for any canonical coefficient whose top 3
-     * bits fit in 0..7.
-     *
-     * Preconditions are checked via [verify] and active under compile-time
-     * control: the exponent must be in [-6176, 6111] and the coefficient
-     * must have at most 34 decimal digits.
+     * Pack the sign, biased quantum exponent, and 113-bit coefficient into the BID128
+     * encoding. Always uses the short-form encoding (combination field top bits not 11), which
+     * is correct for any canonical coefficient whose top 3 bits fit in 0..7. Preconditions:
+     * the exponent must be in [-6176, 6111] and the coefficient must have at most 34 decimal
+     * digits.
      */
     private fun bid128SetFinite(out: LongArray, sign: Boolean, qExp: Int, dw1: Long, dw0: Long) {
+        // The preconditions are checked by verify, active under compile-time control.
         verify { qExp >= Q_MIN && qExp <= Q_MAX }
         verify { calcDigitLen128(dw1, dw0) <= 34 }
         val qBiased = qExp + BIAS
@@ -1547,18 +1527,15 @@ object Decimal128TextCodec {
     }
 
     /**
-     * Pack a finite value into DPD128. The peer of [bid128SetFinite]: same
-     * inputs, same sign bit, same 14-bit biased exponent, and a coefficient
-     * of the same 34 digits -- laid out as a leading digit carried in the
-     * combination field plus eleven declets.
-     *
-     * The leading digit cannot be packed independently of the exponent: DPD
-     * puts it in the same five-bit prefix as the exponent's top two bits, so
-     * unlike BID there is no shared "pack sign and exponent" step to factor out.
-     *
-     * [out] doubles as scratch for the two divisions before it is written.
+     * Pack a finite value into DPD128. The peer of `bid128SetFinite`: same inputs, same sign
+     * bit, same 14-bit biased exponent, and a coefficient of the same 34 digits -- laid out as
+     * a leading digit carried in the combination field plus eleven declets. The leading digit
+     * cannot be packed independently of the exponent: DPD puts it in the same five-bit prefix
+     * as the exponent's top two bits, so unlike BID there is no shared "pack sign and
+     * exponent" step to factor out.
      */
     private fun dpd128SetFinite(out: LongArray, sign: Boolean, qExp: Int, dw1: Long, dw0: Long) {
+        // out doubles as scratch for the two divisions before it is written.
         verify { qExp >= Q_MIN && qExp <= Q_MAX }
         verify { calcDigitLen128(dw1, dw0) <= 34 }
 
@@ -1590,11 +1567,11 @@ object Decimal128TextCodec {
     }
 
     /**
-     * Pack a finite value into whichever interchange format the caller asked
-     * for. BID and DPD are peers: both carry the same sign, the same 14-bit
-     * biased exponent and the same 34-digit coefficient, and differ only in
-     * how that coefficient is laid out. Everything upstream of this point --
-     * rounding, clamping and the underflow region -- is format-neutral.
+     * Pack a finite value into whichever interchange format the caller asked for. BID and DPD
+     * are peers: both carry the same sign, the same 14-bit biased exponent and the same
+     * 34-digit coefficient, and differ only in how that coefficient is laid out. Everything
+     * upstream of this point -- rounding, clamping and the underflow region -- is
+     * format-neutral.
      */
     private fun setFinite(out: LongArray, formatIsBid: Boolean, sign: Boolean, qExp: Int, dw1: Long, dw0: Long) {
         if (formatIsBid) {
@@ -1613,15 +1590,13 @@ object Decimal128TextCodec {
     }
 
     /**
-     * Pack a NaN into DPD128. The payload occupies the whole 110-bit trailing
-     * field as eleven declets -- 33 digits, with no leading digit in the
-     * combination field, since G0..G4 are fixed at 11111 and G5 carries the
-     * signaling flag.
-     *
-     * [out] doubles as scratch for the two divisions before it is written.
+     * Pack a NaN into DPD128. The payload occupies the whole 110-bit trailing field as eleven
+     * declets -- 33 digits, with no leading digit in the combination field, since G0..G4 are
+     * fixed at 11111 and G5 carries the signaling flag.
      */
     private fun dpd128SetNaN(out: LongArray, sign: Boolean,
                              isSignaling: Boolean, payloadDw1: Long, payloadDw0: Long) {
+        // out doubles as scratch for the two divisions before it is written.
         verify { calcDigitLen128(payloadDw1, payloadDw0) <= 33 }
 
         val r1 = u113DivModPow10Max9(out, payloadDw1, payloadDw0, 9)
@@ -1638,12 +1613,10 @@ object Decimal128TextCodec {
     }
 
     /**
-     * Pack a NaN into whichever interchange format the caller asked for.
-     *
-     * A NaN payload is a coefficient, so the formats diverge here exactly as
-     * they do for finite values: BID keeps it as a binary integer, DPD as
-     * declets. Infinity by contrast has no coefficient, which is why it is
-     * byte-identical in both and needs no such split.
+     * Pack a NaN into whichever interchange format the caller asked for. A NaN payload is a
+     * coefficient, so the formats diverge here exactly as they do for finite values: BID keeps
+     * it as a binary integer, DPD as declets. Infinity by contrast has no coefficient, which
+     * is why it is byte-identical in both and needs no such split.
      */
     private fun setNaN(out: LongArray, formatIsBid: Boolean, sign: Boolean,
                        isSignaling: Boolean, payloadDw1: Long, payloadDw0: Long) {
@@ -1659,7 +1632,7 @@ object Decimal128TextCodec {
     // ------------------------------------------------------------------
 
     /**
-     * Encode `Infinity` (or `-Infinity`) into [out].
+     * Encode Infinity (or -Infinity).
      */
     private fun finalizeOverflow(out: LongArray, sign: Boolean) {
         out[0] = (if (sign) SIGN_BIT else 0L) or INF_PATTERN_HI
@@ -1667,13 +1640,11 @@ object Decimal128TextCodec {
     }
 
     /**
-     * Test whether a coefficient/exponent pair fits as a canonical
-     * encoding: exponent in [-6176, 6111] and coefficient in [0, 10^34).
-     *
-     * Fast path uses the leading-zero bit count of the high word to
-     * cheaply confirm the coefficient has at most 113 bits, in which case
-     * it is necessarily less than 10^34 (since 2^113 > 10^34). Slow path
-     * compares against the precomputed POW10[34] constant.
+     * Test whether a coefficient/exponent pair fits as a canonical encoding: exponent in
+     * [-6176, 6111] and coefficient in [0, 10^34). Fast path uses the leading-zero bit count
+     * of the high word to cheaply confirm the coefficient has at most 113 bits, in which case
+     * it is necessarily less than 10^34 (since 2^113 > 10^34). Slow path compares against
+     * 10^34.
      */
     private inline fun coeffQExpFit(dw1: Long, dw0: Long, qExp: Int): Boolean {
         if (qExp < Q_MIN || qExp > Q_MAX) {
@@ -1688,17 +1659,12 @@ object Decimal128TextCodec {
     }
 
     /**
-     * Encode a finite value whose natural quantum exponent exceeds qMax
-     * (6111) but whose coefficient has enough leading capacity to absorb
-     * the excess.
-     *
-     * Multiplies the coefficient by 10^qExcess (where qExcess is qExp
-     * minus 6111), reducing the exponent to exactly 6111. This preserves
-     * the value while bringing the encoding into representable range.
-     *
-     * Caller must have verified that the coefficient has enough room
-     * (digitLen + qExcess <= 34); this function asserts the invariant
-     * and produces the clamped encoding.
+     * Encode a finite value whose natural quantum exponent exceeds qMax (6111) but whose
+     * coefficient has enough leading capacity to absorb the excess. Multiplies the coefficient
+     * by 10^qExcess (where qExcess is qExp minus 6111), reducing the exponent to exactly 6111.
+     * This preserves the value while bringing the encoding into representable range. Caller
+     * must have verified that the coefficient has enough room (digitLen + qExcess <= 34); this
+     * function asserts the invariant and produces the clamped encoding.
      */
     private fun finalizeClamping(out: LongArray, formatIsBid: Boolean, sign: Boolean, qExp: Int, dw1: Long, dw0: Long) {
         val qExcess = qExp - Q_MAX
@@ -1717,15 +1683,12 @@ object Decimal128TextCodec {
     }
 
     /**
-     * Handle the underflow boundary case where the most-significant digit
-     * of the coefficient sits exactly one position to the right of the
-     * representable range.
-     *
-     * The coefficient value itself determines rounding: comparing the
-     * coefficient against `(10^digitLen) / 2` yields the residue class.
-     * Combined with any incoming residue, this drives a `roundTiesToEven`
-     * decision between zero (always even, the default outcome) and 1 ulp
-     * (the smallest subnormal, only when total residue is GT_HALF).
+     * Handle the underflow boundary case where the most-significant digit of the coefficient
+     * sits exactly one position to the right of the representable range. The coefficient value
+     * itself determines rounding: comparing the coefficient against (10^digitLen) / 2 yields
+     * the residue class. Combined with any incoming residue, this drives a roundTiesToEven
+     * decision between zero (always even, the default outcome) and 1 ulp (the smallest
+     * subnormal, only when total residue is `GT_HALF`).
      */
     private fun finalizeUnderflowBoundary(
         out: LongArray, formatIsBid: Boolean, sign: Boolean,
@@ -1740,6 +1703,10 @@ object Decimal128TextCodec {
         setFinite(out, formatIsBid, sign, Q_MIN, 0L, if (totalResidue == GT_HALF) 1L else 0L)
     }
 
+    /**
+     * Representable as a subnormal: truncate to the minimum exponent, keeping what precision
+     * survives, and round what is left.
+     */
     private fun finalizeSubnormal(
         out: LongArray, formatIsBid: Boolean, sign: Boolean, qExpIn: Int,
         dw1In: Long, dw0In: Long, residueIn: Int
@@ -1769,15 +1736,15 @@ object Decimal128TextCodec {
     }
 
     /**
-     * Dispatch underflow handling for a value whose exponent is below
-     * Emin (-6176). Three cases:
+     * Dispatch underflow handling for a value whose exponent is below Emin (-6176). Three
+     * cases:
      *
-     *  - Truncation needed exceeds the digit count: result is zero
-     *    (the value is below half the smallest subnormal).
-     *  - Truncation equals the digit count: boundary case where the
-     *    leading digit of the coefficient determines rounding.
-     *  - Truncation is less than the digit count: representable as a
-     *    subnormal; some precision is preserved, with rounding.
+     * - Truncation needed exceeds the digit count: result is zero (the value is below half the
+     *   smallest subnormal).
+     * - Truncation equals the digit count: boundary case where the leading digit of the
+     *   coefficient determines rounding.
+     * - Truncation is less than the digit count: representable as a subnormal; some precision
+     *   is preserved, with rounding.
      */
     private fun finalizeUnderflowRegion(
         out: LongArray,
@@ -1805,40 +1772,33 @@ object Decimal128TextCodec {
     }
 
     /**
-     * Round and finalize a finite parsed coefficient/exponent
-     * pair into the encoding stored in [out].
+     * Round and finalize a finite parsed coefficient/exponent pair into its encoding.
+     * Implements roundTiesToEven rounding with full handling of the decimal128 boundary
+     * conditions: oversized coefficient, underflow to subnormal or zero, overflow to infinity,
+     * and the clamped-near-Emax region where a finite value with too-large quantum exponent
+     * can be representable by absorbing the excess into the coefficient.
      *
-     * Implements `roundTiesToEven` rounding with full handling of the
-     * decimal128 boundary conditions: oversized coefficient, underflow to
-     * subnormal or zero, overflow to infinity, and the clamped-near-Emax
-     * region where a finite value with too-large quantum exponent can be
-     * representable by absorbing the excess into the coefficient.
+     * Step 1 (fast path): if the input already fits within precision and range and no rounding
+     * is required (residue <= `LT_HALF`, or `HALF` with an even retained low bit), encode and
+     * return immediately. This picks up the vast majority of cases.
      *
-     * Step 1 (fast path): if the input already fits within precision and
-     * range and no rounding is required (residue ≤ LT_HALF, or HALF with
-     * an even retained low bit), encode and return immediately.
-     * This picks up the vast majority of cases.
+     * Step 2 (zero coefficient): zeros that are out of qExp range get clamped to the valid
+     * range.
      *
-     * Step 2 (zero coefficient): zeros that are out of qExp range get
-     * clamped to the valid range.
+     * Step 3 (special values): not applicable here -- special values are handled by callers
+     * before reaching this function.
      *
-     * -Step 3 (special values): Not applicable here — special values
-     * are handled by callers before reaching this function.
+     * Step 4 (underflow): if the exponent is below Emin, divert to `finalizeUnderflowRegion`
+     * for subnormal handling.
      *
-     * Step 4 (underflow): if the exponent is below Emin, divert to
-     * [finalizeUnderflowRegion] for subnormal handling.
+     * Step 5 (precision truncation): REMOVED as unreachable from a codec's callers -- see the
+     * note in the body, which also states what would have to change for it to be needed again.
      *
-     * Step 5 (precision truncation): REMOVED as unreachable from a codec's
-     * callers -- see the note in the body, which also states what would have
-     * to change for it to be needed again.
+     * Step 6 (rounding): apply roundTiesToEven. If rounding causes the coefficient to roll
+     * over to 10^34, normalize to 10^33 and increment the exponent.
      *
-     * Step 6 (rounding): apply `roundTiesToEven`. If rounding causes the
-     * coefficient to roll over to 10^34, normalize to 10^33 and increment
-     * the exponent.
-     *
-     * Step 7 (overflow / clamping): if the exponent exceeds Emax, either
-     * absorb the excess into the coefficient (clamping near Emax) or
-     * overflow to infinity.
+     * Step 7 (overflow / clamping): if the exponent exceeds Emax, either absorb the excess
+     * into the coefficient (clamping near Emax) or overflow to infinity.
      */
     private fun roundAndFinalizeFinite(
         out: LongArray,
@@ -1945,37 +1905,28 @@ object Decimal128TextCodec {
     // ------------------------------------------------------------------
 
     /**
-     * The code of the character at [index], or -1 past the end of the string.
-     * The parsers walk the input as character codes, so end-of-input is one
-     * more code value rather than a bound test at every read. -1 is not a
-     * character, which keeps NUL an ordinary input character -- and an
-     * invalid one -- instead of doubling as the terminator.
+     * The code of the character at `index`, or -1 past the end of the input. The parsers walk
+     * the input as character codes, so end-of-input is one more code value rather than a bound
+     * test at every read.
      */
     private inline fun codeAt(str: String, index: Int): Int = if (index >= 0 && index < str.length) str[index].code else -1
 
     /**
-     * The digit test, spelled out once. Kotlin's `Char.isDigit` is Unicode-aware
-     * and has no counterpart on the `Int` the reader yields.
+     * The digit test, spelled out once: `true` for '0' through '9' and nothing else.
      */
     private inline fun isDigit(ch: Int): Boolean = ch >= '0'.code && ch <= '9'.code
 
     /**
-     * Parse a finite decimal numeral and write the corresponding
-     * encoding into [out]. Accepts an optional decimal point, an
-     * optional `E`/`e` exponent (with optional `+`/`-` sign), and any
-     * number of significant digits.
-     *
-     * Coefficients with more than 34 significant digits are accepted;
-     * leading zeros before a non-zero digit are flushed; the digits past
-     * 34 are properly tracked as `residue` for subsequent
-     * `roundTiesToEven` rounding. Excess exponent magnitudes are clamped
-     * to 9999, which is sufficient for the rounding logic to detect
+     * Parse a finite decimal numeral and produce the corresponding encoding. Accepts an
+     * optional decimal point, an optional E/e exponent (with optional +/- sign), and any
+     * number of significant digits. Coefficients with more than 34 significant digits are
+     * accepted; leading zeros before a non-zero digit are flushed; the digits past 34 are
+     * properly tracked as residue for subsequent roundTiesToEven rounding. Excess exponent
+     * magnitudes are clamped to 9999, which is sufficient for the rounding logic to detect
      * overflow or underflow.
      *
-     * Sign is taken from the [sign] parameter (already consumed by the
-     * dispatcher); the leading character [chFirst] is the first digit or
-     * `.` and is processed by the main loop. Returns `null` on success or
-     * a human-readable error string on syntax errors.
+     * Sign is taken from the `sign` parameter (already consumed by the dispatcher); the
+     * leading character `chFirst` is the first digit or `.` and is processed by the main loop.
      */
     private fun parseFiniteValueText(
         out: LongArray,
@@ -1985,6 +1936,12 @@ object Decimal128TextCodec {
         str: String,
         startPos: Int
     ): String? {
+        // Writes the encoding into out; returns null on success or a human-readable error
+        // string on syntax errors.
+        // Kotlin's Char.isDigit is Unicode-aware and has no counterpart on the Int the reader
+        // yields.
+        // -1 is not a character, which keeps NUL an ordinary input character -- and an invalid
+        // one -- instead of doubling as the terminator.
         var pos = startPos
         var residue = EXACT
 
@@ -2119,11 +2076,11 @@ object Decimal128TextCodec {
     }
 
     /**
-     * Parse the keyword `Infinity` (or its 3-letter abbreviation `Inf`),
-     * case-insensitively, and write the corresponding encoding into [out].
-     * Returns an error string for any other input.
+     * Parse the keyword Infinity (or its 3-letter abbreviation Inf), case-insensitively, and
+     * produce the corresponding encoding. Any other input is rejected.
      */
     private fun parseInfinityText(out: LongArray, sign: Boolean, chFirst: Int, str: String, startPos: Int): String? {
+        // Writes the encoding into out; returns an error string for any other input.
         var pos = startPos
         var ch = chFirst
         var chPrevCode = 0
@@ -2152,31 +2109,26 @@ object Decimal128TextCodec {
     }
 
     /**
-     * Parse `NaN`, `qNaN`, or `sNaN` (case-insensitive) with an optional
-     * decimal payload, and write the corresponding encoding into [out].
-     * Payloads of 34+ digits AS WRITTEN are non-canonical and produce a
-     * zero payload per IEEE 754-2019 §3.5.2.
+     * Parse NaN, qNaN, or sNaN (case-insensitive) with an optional decimal payload, and
+     * produce the corresponding encoding. Payloads of 34+ digits AS WRITTEN are non-canonical
+     * and produce a zero payload per IEEE 754-2019 section 3.5.2.
      *
-     * The payload may be written bare (`NaN123`) or enclosed in parentheses
-     * (`NaN(123)`). The parenthesised form is positional and balanced: the
-     * `(` must follow the word immediately, at least one digit must appear,
-     * and the `)` must be the last character of the input. So `NaN(1)2(3)`,
-     * `NaN(1`, `NaN(1]` and `NaN()` are all rejected, and `NaN[1]` / `NaN{1}`
+     * The payload may be written bare (`NaN123`) or enclosed in parentheses (`NaN(123)`). The
+     * parenthesised form is positional and balanced: the `(` must follow the word immediately,
+     * at least one digit must appear, and the `)` must be the last character of the input. So
+     * `NaN(1)2(3)`, `NaN(1`, `NaN(1]` and `NaN()` are all rejected, and `NaN[1]` / `NaN{1}`
      * are not this form at all.
      *
-     * The reason this spelling exists at all
-     * is that the platform's own `strtod` reads
-     * `NAN(n-char-sequence)`, so the spelling reaches a caller from the
-     * platform itself. The resemblance stops at the parentheses -- strtod's
-     * sequence is letters, digits and underscores read as an
-     * implementation-defined integer (`NAN(abc)` and `NAN(0x1c8)` are legal
-     * there), while a decimal128 payload is decimal digits. This is a
-     * paren-tolerant spelling of our own payload syntax, not strtod's.
-     *
-     * The legacy base skipped `(`, `)`, `[`, `]`, `{` and `}` ANYWHERE, so it
-     * read `NaN(1)2(3)` as payload 123. That is not this, and stays rejected.
+     * The reason this spelling exists at all is that the platform's own `strtod` reads
+     * `NAN(n-char-sequence)`, so the spelling reaches a caller from the platform itself. The
+     * resemblance stops at the parentheses -- `strtod`'s sequence is letters, digits and
+     * underscores read as an implementation-defined integer (`NAN(abc)` and `NAN(0x1c8)` are
+     * legal there), while a decimal128 payload is decimal digits. This is a paren-tolerant
+     * spelling of our own payload syntax, not `strtod`'s.
      */
     private fun parseNanText(out: LongArray, formatIsBid: Boolean, sign: Boolean, chFirst: Int, str: String, startPos: Int): String? {
+        // The legacy base skipped (, ), [, ], { and } ANYWHERE, so it read NaN(1)2(3) as
+        // payload 123. That is not this, and stays rejected.
         var pos = startPos
         var ch = chFirst
         val hasS = (ch or 0x20) == 's'.code
@@ -2258,18 +2210,14 @@ object Decimal128TextCodec {
     }
 
     /**
-     * Top-level dispatcher for parsing a decimal character sequence into an
-     * encoding. Reads optional sign, then dispatches by leading character
-     * to the finite-value, infinity, or NaN parser.
-     *
-     * The leading character is also passed through to the dispatched
-     * parser so it doesn't have to re-read what the dispatcher already
-     * consumed.
-     *
-     * @return `null` on success (with `out` populated), or a
-     *         human-readable error string on failure
+     * Top-level dispatcher for parsing a decimal character sequence into an encoding. Reads
+     * optional sign, then dispatches by leading character to the finite-value, infinity, or
+     * NaN parser. The leading character is also passed through to the dispatched parser so it
+     * doesn't have to re-read what the dispatcher already consumed.
      */
     private fun encodeStringOrError(out: LongArray, formatIsBid: Boolean, str: String): String? {
+        // Returns null on success (with out populated), or a human-readable error string on
+        // failure.
         var pos = 0
         val chFirst = codeAt(str, pos)
         pos += 1
