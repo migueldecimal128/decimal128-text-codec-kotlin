@@ -96,9 +96,10 @@ object Decimal128TextCodec {
     /**
      * Unconditional abort marking unreachable code.
      */
-    private fun impossible(message: String): Nothing =
+    private fun impossible(message: String): Nothing {
         throw IllegalStateException(
             "decimal128-text-codec: impossible state: " + message)
+    }
 
     private fun demand(condition: Boolean, message: String) {
         if (!condition) {
@@ -356,8 +357,9 @@ object Decimal128TextCodec {
      * @return `null` on success, or a human-readable message on failure
      * @throws IllegalStateException if `out.size < 2`
      */
-    fun bid128Parse(out: LongArray, str: String): String? =
-        parseInto(out, formatIsBid = true, str = str)
+    fun bid128Parse(out: LongArray, str: String): String? {
+        return parseInto(out, formatIsBid = true, str = str)
+    }
 
     /**
      * Parse a decimal character sequence into a DPD128 encoding.
@@ -410,8 +412,9 @@ object Decimal128TextCodec {
      * @return `null` on success, or a human-readable message on failure
      * @throws IllegalStateException if `out.size < 2`
      */
-    fun dpd128Parse(out: LongArray, str: String): String? =
-        parseInto(out, formatIsBid = false, str = str)
+    fun dpd128Parse(out: LongArray, str: String): String? {
+        return parseInto(out, formatIsBid = false, str = str)
+    }
 
     /**
      * The encoding is written on both paths -- the encoding on success, the canonical positive
@@ -648,14 +651,16 @@ object Decimal128TextCodec {
      * Unsigned compare of two 64-bit values, by flipping the sign bit before doing a signed
      * compare.
      */
-    private inline fun unsignedCmp(x: Long, y: Long): Int =
-        (x xor Long.MIN_VALUE).compareTo(y xor Long.MIN_VALUE)
+    private inline fun unsignedCmp(x: Long, y: Long): Int {
+        return (x xor Long.MIN_VALUE).compareTo(y xor Long.MIN_VALUE)
+    }
 
     /**
      * Unsigned less-than test for two 64-bit values.
      */
-    private inline fun unsignedLT(x: Long, y: Long): Boolean =
-        (x xor Long.MIN_VALUE) < (y xor Long.MIN_VALUE)
+    private inline fun unsignedLT(x: Long, y: Long): Boolean {
+        return (x xor Long.MIN_VALUE) < (y xor Long.MIN_VALUE)
+    }
 
     /**
      * Compute the high 64 bits of the 128-bit unsigned product `x * y`.
@@ -777,7 +782,9 @@ object Decimal128TextCodec {
      * Classify a single discarded decimal digit (0..9) as `EXACT`, `LT_HALF`, `HALF`, or
      * `GT_HALF` via lookup in `DIGIT_MAP`.
      */
-    private fun residueFromDecimalDigit(digit: Int): Int = (DIGIT_MAP shr (digit shl 1)) and 0x03
+    private fun residueFromDecimalDigit(digit: Int): Int {
+        return (DIGIT_MAP shr (digit shl 1)) and 0x03
+    }
 
     /**
      * Combine a primary `roundResidue` with a `stickyResidue` from less-significant digits, in
@@ -1921,12 +1928,16 @@ object Decimal128TextCodec {
      * the input as character codes, so end-of-input is one more code value rather than a bound
      * test at every read.
      */
-    private inline fun codeAt(str: String, index: Int): Int = if (index >= 0 && index < str.length) str[index].code else -1
+    private inline fun codeAt(str: String, index: Int): Int {
+        return if (index >= 0 && index < str.length) str[index].code else -1
+    }
 
     /**
      * The digit test, spelled out once: `true` for '0' through '9' and nothing else.
      */
-    private inline fun isDigit(ch: Int): Boolean = ch >= '0'.code && ch <= '9'.code
+    private inline fun isDigit(ch: Int): Boolean {
+        return ch >= '0'.code && ch <= '9'.code
+    }
 
     /**
      * Parse a finite decimal numeral and produce the corresponding encoding. Accepts an
